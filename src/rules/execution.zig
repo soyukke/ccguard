@@ -17,8 +17,8 @@ pub const dangerous_commands = [_][]const u8{
     "chmod 777",
     "chmod u+s",
     "chmod +s ",
-    "git push --force",
-    "git push -f",
+    // git push --force / -f handled by shell_analyzer.hasGitForcePush
+    // (robust to `git -C <path> push --force` global-option bypass)
     "git reset --hard",
     "git clean -f",
     // Credential theft

@@ -232,6 +232,125 @@ pub fn containsPatternSafe(command: []const u8, patterns: []const []const u8) bo
     return false;
 }
 
+// --- git push detection (robust to global options) ---
+
+// git global options that consume the FOLLOWING token as their argument.
+// Without skipping the arg, a value like `-c key=val` would be mistaken for
+// the subcommand. The `=`-attached forms (--git-dir=...) are single tokens
+// and handled by the generic "starts with -" skip below.
+const git_opts_with_arg = [_][]const u8{
+    "-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env",
+};
+
+// `env` options that consume the FOLLOWING token as their argument.
+const env_opts_with_arg = [_][]const u8{ "-u", "--unset", "-C", "--chdir" };
+
+fn eqlAny(tok: []const u8, list: []const []const u8) bool {
+    for (list) |o| {
+        if (std.mem.eql(u8, tok, o)) return true;
+    }
+    return false;
+}
+
+// A push argument that forces history rewrite: --force, --force-with-lease,
+// --force-if-includes, single-dash short bundles containing 'f' (-f, -fv),
+// and a leading-`+` refspec (`+main`, `+HEAD:refs/...`) which force-updates
+// that ref.
+fn isForcePushFlag(tok: []const u8) bool {
+    if (std.mem.startsWith(u8, tok, "--force")) return true;
+    if (tok.len >= 2 and tok[0] == '-' and tok[1] != '-') {
+        if (std.mem.indexOfScalar(u8, tok, 'f') != null) return true;
+    }
+    if (tok.len >= 2 and tok[0] == '+') return true;
+    return false;
+}
+
+const EnvTokenIterator = std.mem.TokenIterator(u8, .any);
+
+// Skip a leading `env [-opts] [VAR=val]...` wrapper and return the wrapped
+// command token (e.g. `git`), or null if env wraps nothing. `git` is not a
+// stripShellPrefix transparent prefix because env takes its own options, so
+// `env git push --force` would otherwise be parsed with first token "env".
+fn skipEnvWrapper(it: *EnvTokenIterator) ?[]const u8 {
+    while (it.next()) |tok| {
+        if (tok.len == 0) continue;
+        if (tok[0] == '-') {
+            if (eqlAny(tok, &env_opts_with_arg)) _ = it.next();
+            continue;
+        }
+        // VAR=val assignment (NAME starts alpha/_ and contains '=') — keep skipping.
+        if ((std.ascii.isAlphabetic(tok[0]) or tok[0] == '_') and std.mem.indexOfScalar(u8, tok, '=') != null) {
+            continue;
+        }
+        return tok;
+    }
+    return null;
+}
+
+// Last path component, so `/usr/bin/git` is recognised as `git`.
+fn commandBasename(tok: []const u8) []const u8 {
+    if (std.mem.lastIndexOfScalar(u8, tok, '/')) |i| return tok[i + 1 ..];
+    return tok;
+}
+
+const GitPush = struct { push: bool, force: bool };
+
+// Parse a single (already chain-split) segment and report whether it invokes
+// `git push` with git global options (-C <path>, -c <cfg>, --git-dir=...)
+// skipped, and if so whether a force flag is present. This defeats the
+// `git -C <path> push` bypass of the contiguous "git push" substring.
+fn parseGitPushSegment(segment: []const u8) GitPush {
+    const no_push = GitPush{ .push = false, .force = false };
+    const trimmed = stripShellPrefix(segment);
+    var it = std.mem.tokenizeAny(u8, trimmed, " \t");
+    var first = it.next() orelse return no_push;
+    // Unwrap leading `env [opts] [VAR=val]...` wrappers (including nested
+    // `env env git push`) so the real git invocation is seen.
+    while (std.mem.eql(u8, commandBasename(first), "env")) {
+        first = skipEnvWrapper(&it) orelse return no_push;
+    }
+    if (!std.mem.eql(u8, commandBasename(first), "git")) return no_push;
+
+    // Walk past git global options to the subcommand token.
+    var sub: ?[]const u8 = null;
+    while (it.next()) |tok| {
+        if (tok.len > 0 and tok[0] == '-') {
+            if (eqlAny(tok, &git_opts_with_arg)) _ = it.next();
+            continue;
+        }
+        sub = tok;
+        break;
+    }
+    if (sub == null or !std.mem.eql(u8, sub.?, "push")) return no_push;
+
+    var force = false;
+    while (it.next()) |tok| {
+        if (isForcePushFlag(tok)) force = true;
+    }
+    return .{ .push = true, .force = force };
+}
+
+// True if any non-safe-arg segment runs `git push` (force or not).
+pub fn hasGitPush(command: []const u8) bool {
+    var it = chainSegments(command);
+    while (it.next()) |segment| {
+        if (!isSafeArgCommand(segment) and parseGitPushSegment(segment).push) return true;
+    }
+    return false;
+}
+
+// True if any non-safe-arg segment runs `git push` with a force flag.
+pub fn hasGitForcePush(command: []const u8) bool {
+    var it = chainSegments(command);
+    while (it.next()) |segment| {
+        if (!isSafeArgCommand(segment)) {
+            const g = parseGitPushSegment(segment);
+            if (g.push and g.force) return true;
+        }
+    }
+    return false;
+}
+
 // Check if BOTH context and payload patterns exist in the SAME non-safe-arg segment.
 // Used for compound checks where cross-segment matching causes false positives (issue #41).
 pub fn containsCompoundInSegment(

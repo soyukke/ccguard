@@ -28,9 +28,10 @@ pub const open_commands = [_][]const u8{
     "/usr/bin/xdg-open ",
 };
 
-// Irreversible external write operations — ask user confirmation
-// git push (non-force; force push is already in dangerous_commands as deny)
-pub const git_push_context = [_][]const u8{"git push"};
+// Irreversible external write operations — ask user confirmation.
+// git push detection lives in shell_analyzer (hasGitPush / hasGitForcePush)
+// so it survives the `git -C <path> push` global-option bypass; force push
+// is denied, non-force push asks.
 
 // gh CLI write subcommands — these mutate remote state and are not easily reversible.
 // Format: "gh <resource> <subcommand>" — only mutation subcommands are listed.
