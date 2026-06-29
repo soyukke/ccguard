@@ -4,6 +4,8 @@ A security guard written in Zig that stops [Claude Code](https://docs.anthropic.
 
 Normalizes shell evasion and obfuscation before pattern matching, catching attacks that simple string blocklists miss. Zero external dependencies, single binary.
 
+> Available in [Anthropic's community plugin marketplace](https://github.com/anthropics/claude-plugins-community) — install with `/plugin install ccguard@claude-community`.
+
 ![demo](demo/demo.gif)
 
 ## Why
@@ -56,16 +58,25 @@ AI coding assistants can accidentally run destructive commands, read secrets, or
 
 ## Install
 
-### Plugin Marketplace (recommended)
+### Anthropic community marketplace (recommended)
 
-Run in Claude Code:
+ccguard is published in [Anthropic's community plugin marketplace](https://github.com/anthropics/claude-plugins-community), where every entry passes Anthropic's automated security screening. Run in Claude Code:
+
+```
+/plugin marketplace add anthropics/claude-plugins-community
+/plugin install ccguard@claude-community
+```
+
+### Direct from this repo (latest version)
+
+The community marketplace pins each plugin to a reviewed commit, so it may lag slightly behind. To track the latest `main` instead, add this repo as a marketplace directly:
 
 ```
 /plugin marketplace add soyukke/ccguard
 /plugin install ccguard@ccguard
 ```
 
-That's it. The binary is downloaded automatically on session start. No build tools, no JSON editing.
+Either way, the binary is downloaded automatically on session start. No build tools, no JSON editing.
 
 ### Build from source
 
