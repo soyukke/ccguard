@@ -74,6 +74,12 @@ fn checkBashCommand(raw_command: []const u8) RuleResult {
         return .{ .decision = .deny, .reason = "dangerous command blocked" };
     }
 
+    // Force push (history rewrite) — robust to git global options like
+    // `git -C <path> push --force` which the contiguous substring misses.
+    if (analyzer.hasGitForcePush(command)) {
+        return .{ .decision = .deny, .reason = "dangerous command blocked" };
+    }
+
     if (analyzer.containsPatternSafe(command, &rules.execution.reverse_shell_patterns)) {
         return .{ .decision = .deny, .reason = "reverse shell / code injection blocked" };
     }
@@ -334,8 +340,9 @@ fn checkBashCommand(raw_command: []const u8) RuleResult {
 
     // Irreversible external writes — ask user confirmation (placed after ALL deny checks)
     // No safe-flag exemptions: minor FPs (--help, --dry-run) are acceptable for a UX guard.
-    // git push (non-force; force push already denied above as dangerous_commands)
-    if (analyzer.containsPatternSafe(command, &rules.external.git_push_context)) {
+    // git push (non-force; force push already denied above). Robust to git
+    // global options before the subcommand (`git -C <path> push`).
+    if (analyzer.hasGitPush(command)) {
         return .{ .decision = .ask, .reason = "git push — confirm with user" };
     }
 
