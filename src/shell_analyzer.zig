@@ -351,6 +351,153 @@ pub fn hasGitForcePush(command: []const u8) bool {
     return false;
 }
 
+// --- recursive rm target-aware whitelist ---
+
+fn commandIsRm(tok: []const u8) bool {
+    return std.mem.eql(u8, commandBasename(tok), "rm");
+}
+
+// A recursive-delete flag: --recursive, or a single-dash bundle containing
+// r/R in ANY position (-r, -rf, -vr, -fvr, -Rf). Long options other than
+// --recursive are not recursive.
+fn isRecursiveRmFlag(tok: []const u8) bool {
+    if (std.mem.eql(u8, tok, "--recursive")) return true;
+    if (tok.len >= 2 and tok[0] == '-' and tok[1] != '-') {
+        return std.mem.indexOfAny(u8, tok, "rR") != null;
+    }
+    return false;
+}
+
+// True if `target` is a literal path safe to recursively delete. Rejects
+// $VAR/$( ), globs, ~, and any `..` path component. Then allows either an
+// absolute path UNDER a temp dir (/tmp/x, /var/tmp/x — never the bare temp
+// root) OR a relative path whose first OR last component is an ephemeral dir.
+fn isEphemeralRmTarget(
+    target: []const u8,
+    safe_dirs: []const []const u8,
+    temp_prefixes: []const []const u8,
+) bool {
+    if (target.len == 0) return false;
+    if (std.mem.indexOfScalar(u8, target, '$') != null) return false; // variable / cmd subst
+    if (std.mem.indexOfAny(u8, target, "*?[") != null) return false; // glob
+    if (target[0] == '~') return false; // home
+
+    var t = target;
+    while (t.len > 1 and t[t.len - 1] == '/') t = t[0 .. t.len - 1]; // strip trailing '/', keep lone "/"
+
+    // Reject any `..` path component (parent traversal), absolute or relative.
+    {
+        var c = std.mem.tokenizeScalar(u8, t, '/');
+        while (c.next()) |comp| if (std.mem.eql(u8, comp, "..")) return false;
+    }
+
+    // Absolute: only under an allowed temp dir, and only when the remainder
+    // names a real subpath — a tail of just "." components (e.g. `/tmp/.`,
+    // `/tmp/./.`) aliases the bare temp root and must be denied.
+    if (t[0] == '/') {
+        for (temp_prefixes) |p| {
+            if (!std.mem.startsWith(u8, t, p) or t.len <= p.len) continue;
+            var rest = std.mem.tokenizeScalar(u8, t[p.len..], '/');
+            while (rest.next()) |comp| {
+                if (!std.mem.eql(u8, comp, ".")) return true; // a real component
+            }
+            return false; // only "." components → the temp root itself
+        }
+        return false;
+    }
+
+    // Relative: first OR last component must be an ephemeral dir.
+    while (std.mem.startsWith(u8, t, "./")) t = t[2..];
+    if (t.len == 0 or std.mem.eql(u8, t, ".")) return false;
+    var first: ?[]const u8 = null;
+    var last: []const u8 = "";
+    var comps = std.mem.tokenizeScalar(u8, t, '/');
+    while (comps.next()) |comp| {
+        if (first == null) first = comp;
+        last = comp;
+    }
+    if (first == null) return false;
+    return eqlAny(first.?, safe_dirs) or eqlAny(last, safe_dirs);
+}
+
+// Contiguous recursive-rm substrings. These also fire when `rm -rf ...` is
+// embedded in a non-rm segment (interpreter payloads, git aliases, etc.) —
+// e.g. python -c 'os.system("rm -rf /")' — which the tokenizer would miss
+// because the rm is glued to a quote. segmentIsSafeEphemeralRm still gates the
+// allow, so only genuinely-safe ephemeral rm is exempted.
+const recursive_rm_substrings = [_][]const u8{
+    "rm -r",         "rm -R",  "rm -fr",          "rm -fR",
+    "rm -Ir",        "rm -IR", "rm -f -r",        "rm -f -R",
+    "rm --recursive", "rm --force --recursive",
+};
+
+// True if a chain segment invokes a recursive rm anywhere in it — including
+// behind wrappers (`xargs rm -rf`, `find ... -exec rm -rf`) or embedded in a
+// payload string. Combines a substring scan (contiguous forms, even inside
+// quotes) with a tokenizer scan (flag bundles like `-vr` the substrings miss).
+fn segmentHasRecursiveRm(segment: []const u8) bool {
+    if (containsPattern(segment, &recursive_rm_substrings)) return true;
+    var it = std.mem.tokenizeAny(u8, segment, " \t");
+    var seen_rm = false;
+    while (it.next()) |tok| {
+        if (!seen_rm) {
+            if (commandIsRm(tok)) seen_rm = true;
+            continue;
+        }
+        if (std.mem.eql(u8, tok, "--")) return false; // targets only past here
+        if (isRecursiveRmFlag(tok)) return true;
+    }
+    return false;
+}
+
+// Whether a recursive-rm segment is a SAFE ephemeral deletion: a bare `rm`
+// (optionally behind env wrappers) whose every target is an ephemeral relative
+// dir. Wrappers that obscure the rm (xargs, sudo, an unparsed prefix) → false
+// so the caller denies it.
+fn segmentIsSafeEphemeralRm(
+    segment: []const u8,
+    safe_dirs: []const []const u8,
+    temp_prefixes: []const []const u8,
+) bool {
+    const trimmed = stripShellPrefix(segment);
+    var it = std.mem.tokenizeAny(u8, trimmed, " \t");
+    var first = it.next() orelse return false;
+    while (std.mem.eql(u8, commandBasename(first), "env")) {
+        first = skipEnvWrapper(&it) orelse return false;
+    }
+    if (!commandIsRm(first)) return false;
+
+    var end_of_opts = false;
+    var target_count: usize = 0;
+    while (it.next()) |tok| {
+        if (!end_of_opts and std.mem.eql(u8, tok, "--")) {
+            end_of_opts = true;
+            continue;
+        }
+        if (!end_of_opts and tok.len > 0 and tok[0] == '-') continue; // flag
+        target_count += 1;
+        if (!isEphemeralRmTarget(tok, safe_dirs, temp_prefixes)) return false;
+    }
+    return target_count > 0;
+}
+
+// True if the command contains a recursive rm that is NOT a safe ephemeral
+// deletion (so it must be denied). Each non-safe-arg segment with a recursive
+// rm must parse as a safe ephemeral rm; otherwise it is unsafe.
+pub fn unsafeRecursiveRm(
+    command: []const u8,
+    safe_dirs: []const []const u8,
+    temp_prefixes: []const []const u8,
+) bool {
+    var it = chainSegments(command);
+    while (it.next()) |segment| {
+        if (isSafeArgCommand(segment)) continue;
+        if (!segmentHasRecursiveRm(segment)) continue;
+        if (!segmentIsSafeEphemeralRm(segment, safe_dirs, temp_prefixes)) return true;
+    }
+    return false;
+}
+
 // Check if BOTH context and payload patterns exist in the SAME non-safe-arg segment.
 // Used for compound checks where cross-segment matching causes false positives (issue #41).
 pub fn containsCompoundInSegment(

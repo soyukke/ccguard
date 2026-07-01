@@ -118,12 +118,12 @@ test "allow builtin echo" {
 }
 
 test "block rm -r -f" {
-    const r = evaluate(.{ .tool_name = "Bash", .tool_input = .{ .command = "rm -r -f /tmp/foo" } });
+    const r = evaluate(.{ .tool_name = "Bash", .tool_input = .{ .command = "rm -r -f ~/foo" } });
     try std.testing.expectEqual(.deny, r.decision);
 }
 
 test "block rm --recursive --force" {
-    const r = evaluate(.{ .tool_name = "Bash", .tool_input = .{ .command = "rm --recursive --force /tmp/foo" } });
+    const r = evaluate(.{ .tool_name = "Bash", .tool_input = .{ .command = "rm --recursive --force ~/foo" } });
     try std.testing.expectEqual(.deny, r.decision);
 }
 

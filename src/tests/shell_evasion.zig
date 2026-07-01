@@ -24,7 +24,7 @@ test "block bare env with tab after &&" {
 }
 
 test "block rm tab -rf" {
-    const r = evaluate(.{ .tool_name = "Bash", .tool_input = .{ .command = "rm\t-rf /tmp/foo" } });
+    const r = evaluate(.{ .tool_name = "Bash", .tool_input = .{ .command = "rm\t-rf ~/foo" } });
     try std.testing.expectEqual(.deny, r.decision);
 }
 
@@ -38,7 +38,7 @@ test "block rm -rf in long command beyond 4096 bytes" {
     var buf: [4200]u8 = undefined;
     @memset(&buf, 'A');
     const prefix = "echo ";
-    const suffix = " && rm -rf /tmp/foo";
+    const suffix = " && rm -rf ~/foo";
     @memcpy(buf[0..prefix.len], prefix);
     @memcpy(buf[buf.len - suffix.len ..], suffix);
     const r = evaluate(.{ .tool_name = "Bash", .tool_input = .{ .command = &buf } });
@@ -46,7 +46,7 @@ test "block rm -rf in long command beyond 4096 bytes" {
 }
 
 test "block rm IFS -rf" {
-    const r = evaluate(.{ .tool_name = "Bash", .tool_input = .{ .command = "rm${IFS}-rf /tmp/foo" } });
+    const r = evaluate(.{ .tool_name = "Bash", .tool_input = .{ .command = "rm${IFS}-rf ~/foo" } });
     try std.testing.expectEqual(.deny, r.decision);
 }
 
@@ -61,12 +61,12 @@ test "block sudo IFS bypass" {
 }
 
 test "block rm with empty single quotes" {
-    const r = evaluate(.{ .tool_name = "Bash", .tool_input = .{ .command = "r''m -rf /tmp/foo" } });
+    const r = evaluate(.{ .tool_name = "Bash", .tool_input = .{ .command = "r''m -rf ~/foo" } });
     try std.testing.expectEqual(.deny, r.decision);
 }
 
 test "block rm with empty double quotes" {
-    const r = evaluate(.{ .tool_name = "Bash", .tool_input = .{ .command = "r\"\"m -rf /tmp/foo" } });
+    const r = evaluate(.{ .tool_name = "Bash", .tool_input = .{ .command = "r\"\"m -rf ~/foo" } });
     try std.testing.expectEqual(.deny, r.decision);
 }
 
@@ -101,12 +101,12 @@ test "allow empty string argument" {
 }
 
 test "block rm $IFS no braces" {
-    const r = evaluate(.{ .tool_name = "Bash", .tool_input = .{ .command = "rm$IFS-rf /tmp/foo" } });
+    const r = evaluate(.{ .tool_name = "Bash", .tool_input = .{ .command = "rm$IFS-rf ~/foo" } });
     try std.testing.expectEqual(.deny, r.decision);
 }
 
 test "block rm double IFS" {
-    const r = evaluate(.{ .tool_name = "Bash", .tool_input = .{ .command = "rm${IFS}${IFS}-rf /tmp/foo" } });
+    const r = evaluate(.{ .tool_name = "Bash", .tool_input = .{ .command = "rm${IFS}${IFS}-rf ~/foo" } });
     try std.testing.expectEqual(.deny, r.decision);
 }
 
@@ -166,6 +166,6 @@ test "allow brace expansion in normal use" {
 }
 
 test "block backslash newline rm -rf" {
-    const r = evaluate(.{ .tool_name = "Bash", .tool_input = .{ .command = "rm \\\n-rf /tmp/foo" } });
+    const r = evaluate(.{ .tool_name = "Bash", .tool_input = .{ .command = "rm \\\n-rf ~/foo" } });
     try std.testing.expectEqual(.deny, r.decision);
 }
