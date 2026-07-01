@@ -1,17 +1,26 @@
 // Shell exploitation patterns — dangerous commands, reverse shells, pipe-to-shell, obfuscation.
 
+// Ephemeral / regenerable directory names. A recursive rm is exempt from the
+// hard deny only when EVERY target's first or last path component is one of
+// these (as a literal relative path). Build outputs and caches only — never
+// source dirs. Extend here to allow more no-prompt cleanups.
+pub const rm_safe_dirs = [_][]const u8{
+    "node_modules", "dist",          "build",         "out",
+    "coverage",     "target",        ".next",         ".nuxt",
+    ".svelte-kit",  ".turbo",        ".cache",        ".parcel-cache",
+    ".pytest_cache", "__pycache__",  ".mypy_cache",   ".ruff_cache",
+    "zig-out",      ".zig-cache",
+};
+
+// Absolute path prefixes under which recursive rm is allowed (scratch/temp
+// space). The bare temp root itself is never allowed — only paths beneath it,
+// and `..` traversal out of it is still rejected.
+pub const rm_safe_abs_prefixes = [_][]const u8{
+    "/tmp/", "/var/tmp/", "/private/tmp/", "/private/var/tmp/",
+};
+
 // Dangerous command patterns to block
 pub const dangerous_commands = [_][]const u8{
-    "rm -r",  // catches rm -r, rm -rf, rm -rv, rm -ri, etc.
-    "rm -R",  // catches rm -R, rm -Rf, etc. (-R is POSIX alias for -r)
-    "rm -fr", // catches rm -fr (not matched by "rm -r")
-    "rm -fR", // catches rm -fR (not matched by "rm -R")
-    "rm -Ir", // catches rm -Ir (GNU -I flag before -r)
-    "rm -IR", // catches rm -IR
-    "rm -f -r",  // catches rm -f -r
-    "rm -f -R",  // catches rm -f -R
-    "rm --recursive", // catches rm --recursive, rm --recursive --force
-    "rm --force --recursive", // catches rm --force --recursive
     " -delete",
     "sudo ",
     "chmod 777",

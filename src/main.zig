@@ -2,6 +2,14 @@ const std = @import("std");
 const types = @import("types.zig");
 const evaluator = @import("evaluator.zig");
 
+// Appended to every deny reason (which Claude Code delivers to the model).
+// The per-rule reason says WHAT was blocked; this shared tail says why it
+// matters and how to respond, to stop the agent from silently working around
+// the block with an equivalent command. Defined once so the policy wording
+// stays consistent and is edited in a single place. Must be JSON-string safe
+// (no unescaped quotes, backslashes, or newlines).
+const deny_guidance = " — Blocked by ccguard security policy (this is intentional, not a transient error). Do NOT retry variations or work around it with alternative commands, scripts, or encodings. If the operation is genuinely intended, stop and ask the user to run it themselves or relax the ccguard rule.";
+
 fn writeOutput(writer: anytype, result: types.RuleResult) !void {
     switch (result.decision) {
         .allow => try writer.writeAll(
@@ -13,6 +21,7 @@ fn writeOutput(writer: anytype, result: types.RuleResult) !void {
                 \\{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"
             );
             try writer.writeAll(result.reason);
+            try writer.writeAll(deny_guidance);
             try writer.writeAll(
                 \\"}}
                 \\
@@ -367,4 +376,32 @@ pub fn main() !void {
 
 test {
     _ = @import("tests.zig");
+}
+
+test "deny output appends anti-bypass guidance; allow/ask do not" {
+    const Collector = struct {
+        buf: [2048]u8 = undefined,
+        len: usize = 0,
+        fn writeAll(self: *@This(), bytes: []const u8) !void {
+            @memcpy(self.buf[self.len..][0..bytes.len], bytes);
+            self.len += bytes.len;
+        }
+        fn items(self: *const @This()) []const u8 {
+            return self.buf[0..self.len];
+        }
+    };
+
+    var deny = Collector{};
+    try writeOutput(&deny, .{ .decision = .deny, .reason = "test blocked" });
+    try std.testing.expect(std.mem.indexOf(u8, deny.items(), "test blocked") != null);
+    try std.testing.expect(std.mem.indexOf(u8, deny.items(), "Do NOT") != null);
+
+    var allow = Collector{};
+    try writeOutput(&allow, .{ .decision = .allow, .reason = "" });
+    try std.testing.expect(std.mem.indexOf(u8, allow.items(), "Do NOT") == null);
+
+    var ask = Collector{};
+    try writeOutput(&ask, .{ .decision = .ask, .reason = "confirm this" });
+    try std.testing.expect(std.mem.indexOf(u8, ask.items(), "confirm this") != null);
+    try std.testing.expect(std.mem.indexOf(u8, ask.items(), "Do NOT") == null);
 }

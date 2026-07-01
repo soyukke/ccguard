@@ -3,7 +3,7 @@ const evaluator = @import("../evaluator.zig");
 const evaluate = evaluator.evaluate;
 
 test "block rm -rf" {
-    const r = evaluate(.{ .tool_name = "Bash", .tool_input = .{ .command = "rm -rf /tmp/foo" } });
+    const r = evaluate(.{ .tool_name = "Bash", .tool_input = .{ .command = "rm -rf ~/foo" } });
     try std.testing.expectEqual(.deny, r.decision);
 }
 

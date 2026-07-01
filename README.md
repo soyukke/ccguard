@@ -18,7 +18,8 @@ AI coding assistants can accidentally run destructive commands, read secrets, or
 
 | Category | Examples | Reason |
 |---|---|---|
-| **Destructive commands** | `rm -rf`, `mkfs`, `dd if=`, `shred`, `truncate` | Prevent data loss |
+| **Recursive delete** | `rm -rf /`, `rm -rf ~`, `rm -rf src`, `rm -rf $VAR` (allows ephemeral dirs like `node_modules`/`dist`/`build` and `/tmp/...` paths) | Prevent data loss without blocking routine cleanup |
+| **Destructive commands** | `mkfs`, `dd if=`, `shred`, `truncate` | Prevent data loss |
 | **Privilege escalation** | `sudo`, `su -`, `doas`, `pkexec`, `eval`, `exec` | Block unauthorized access |
 | **Git dangerous ops** | `git push --force`, `git reset --hard`, `git clean -f` | Protect git history |
 | **Reverse shells** | `bash -i`, `/dev/tcp/`, `pty.spawn`, `child_process` | Block code injection |
@@ -121,7 +122,8 @@ Then add to `~/.claude/settings.json`:
    ```
 3. ccguard evaluates rules and responds:
    - **Allow**: exit 0 + JSON with `"permissionDecision": "allow"`
-   - **Deny**: exit 2 + JSON with `"permissionDecision": "deny"` + reason on stderr
+   - **Deny**: exit 2 + JSON with `"permissionDecision": "deny"`. The `permissionDecisionReason` names what was blocked and appends a standard note telling the agent the block is intentional and not to work around it with an equivalent command
+   - **Ask**: JSON with `"permissionDecision": "ask"` — Claude Code prompts the user to confirm
 4. Claude Code blocks or allows the tool call accordingly
 
 ### Defense techniques

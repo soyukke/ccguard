@@ -74,10 +74,18 @@ fn checkBashCommand(raw_command: []const u8) RuleResult {
         return .{ .decision = .deny, .reason = "dangerous command blocked" };
     }
 
+    // Recursive rm — allowed only when every target is an ephemeral dir
+    // (node_modules, dist, build, ...) or a path under a temp dir (/tmp/...).
+    // Absolute non-temp, ~, $VAR, globs, parent traversal, in-repo source dirs,
+    // and wrapper-obscured rm all deny.
+    if (analyzer.unsafeRecursiveRm(command, &rules.execution.rm_safe_dirs, &rules.execution.rm_safe_abs_prefixes)) {
+        return .{ .decision = .deny, .reason = "recursive delete blocked — only ephemeral dirs (node_modules, dist, build, ...) and /tmp paths may be removed" };
+    }
+
     // Force push (history rewrite) — robust to git global options like
     // `git -C <path> push --force` which the contiguous substring misses.
     if (analyzer.hasGitForcePush(command)) {
-        return .{ .decision = .deny, .reason = "dangerous command blocked" };
+        return .{ .decision = .deny, .reason = "git force push (history rewrite) blocked" };
     }
 
     if (analyzer.containsPatternSafe(command, &rules.execution.reverse_shell_patterns)) {

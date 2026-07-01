@@ -43,7 +43,7 @@ test "allow git add then commit with dangerous words" {
 }
 
 test "block rm -rf after git commit -m" {
-    const r = evaluate(.{ .tool_name = "Bash", .tool_input = .{ .command = "git commit -m \"safe message\" && rm -rf /tmp/foo" } });
+    const r = evaluate(.{ .tool_name = "Bash", .tool_input = .{ .command = "git commit -m \"safe message\" && rm -rf ~/foo" } });
     try std.testing.expectEqual(.deny, r.decision);
 }
 
@@ -192,12 +192,12 @@ test "allow git commit -sam with dangerous words" {
 // Security: chained commands after message must still be caught
 
 test "deny rm -rf after git commit -am" {
-    const r = evaluate(.{ .tool_name = "Bash", .tool_input = .{ .command = "git commit -am \"safe message\" && rm -rf /tmp/foo" } });
+    const r = evaluate(.{ .tool_name = "Bash", .tool_input = .{ .command = "git commit -am \"safe message\" && rm -rf ~/foo" } });
     try std.testing.expectEqual(.deny, r.decision);
 }
 
 test "deny rm -rf after git tag -m" {
-    const r = evaluate(.{ .tool_name = "Bash", .tool_input = .{ .command = "git tag -a v1.0 -m \"safe\" && rm -rf /tmp/foo" } });
+    const r = evaluate(.{ .tool_name = "Bash", .tool_input = .{ .command = "git tag -a v1.0 -m \"safe\" && rm -rf ~/foo" } });
     try std.testing.expectEqual(.deny, r.decision);
 }
 
